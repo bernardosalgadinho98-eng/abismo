@@ -891,7 +891,7 @@ function updDiver(d,dt){
   d.fireT-=dt;
   if(d.fireT<=0){const tg=autoTarget(d.x,d.y,270);if(tg){fire(d,tg);d.fireT=.48/(1+.06*(META.up.rate||0))/(1+.25*(G.boons.rate||0))}else d.fireT=.1}
 }
-function autoTarget(x,y,range){let best=null,bd=1e9;for(const c of G.cre){if(c.capT>0)continue;const dd=dist(x,y,c.x,c.y);if(dd>range+c.r)continue;
+function autoTarget(x,y,range){let best=null,bd=1e9;for(const c of G.cre){if(c.capT>0||c.stun>0)continue;const dd=dist(x,y,c.x,c.y);if(dd>range+c.r)continue;
   const capturable=c.hp/c.maxhp<=.35;if(capturable&&!c.aggro)continue;if(c.sp.beh==='boss'&&dd>range)continue;
   const score=dd-(c.aggro?80:0);if(score<bd&&los(x,y,c.x,c.y)){bd=score;best=c}}return best}
 function fire(d,tg){
@@ -939,6 +939,7 @@ function nearestDiver(x,y,maxD){let b=null,bd=maxD||1e9;for(const d of G.divers)
 function updCre(c,dt){
   c.t+=dt;c.hurt=Math.max(0,c.hurt-dt);c.slowT=Math.max(0,c.slowT-dt);
   if(c.capT>0)return;
+  if(c.stun>0){c.stun-=dt;if(c.stun<=0){c.stun=0;killCre(c);ftext(c.x,c.y-c.r-10,'Desmaiou','#9fb7c4')}return}
   const inTide=c.y>G.tideY;c.tint=lerp(c.tint,inTide?1:0,dt*2);
   const spd=(c.sp.beh==='skittish'?120:c.sp.beh==='charger'?70:c.sp.beh==='boss'?60:55)*(c.slowT>0?.5:1)*(inTide?1.4:1);
   const aggro=c.aggro||inTide;
@@ -976,13 +977,14 @@ function bossExtra(c,tg,dt,a){
   if(c.ringT<=0){c.ringT=c.hp<c.maxhp*.5?2.6:3.8;const n=c.hp<c.maxhp*.5?16:11;for(let i=0;i<n;i++){const aa=i/n*TAU+c.t;G.eshots.push({x:c.x,y:c.y,vx:Math.cos(aa)*170,vy:Math.sin(aa)*170,dmg:c.dmg*.6,life:2.6,col:'#4ff0d8'})}}
   if(!c.summoned&&c.hp<c.maxhp*.5){c.summoned=true;for(let i=0;i<3;i++){const m=spawnCreature(pick([SPI.serpemar,SPI.lanternil,SPI.abissapo]),c.x+(i-1)*60,c.y-40,false);m.aggro=true}banner('Ele chamou reforços!','')}
 }
+const STUN=7;
 function hurtCre(c,dmg,el,src){
-  if(c.capT>0)return;
+  if(c.capT>0||c.stun>0)return;
   c.hp-=dmg;c.hurt=.15;if(!c.aggro&&c.sp.beh!=='passive'&&c.sp.beh!=='skittish'&&c.sp.beh!=='drift')c.aggro=true;
   if(c.sp.beh==='drift'&&Math.random()<.5)c.aggro=true;
   if(el==='gel')c.slowT=1.5;
   ftext(c.x+(Math.random()-.5)*10,c.y-c.r-6,Math.round(dmg),el?EL[el].c:'#e6fbff');SFX.hit();
-  if(c.hp<=0){killCre(c)}
+  if(c.hp<=0){if(!c.boss&&!c.stunned){c.stunned=1;c.stun=STUN;c.hp=1;c.aggro=false;c.vx=c.vy=0;burst(c.x,c.y,'#ffe24a',12,90);ftext(c.x,c.y-c.r-22,'Atordoado! Capture agora','#ffe24a',1);SFX.shake()}else killCre(c)}
 }
 function killCre(c){
   c.hp=0;G.kills++;SFX.kill();burst(c.x,c.y,(c.shiny?c.sp.s:c.sp.c)[0],16,160);
@@ -1006,10 +1008,10 @@ function updShots(dt){
   G.eshots=G.eshots.filter(s=>s.life>0);
 }
 /* captura */
-function capChance(c){if(G.tut)return 1;const f=c.hp/c.maxhp;let p=.04+(1-f)*.85*RAR[c.sp.r].cap+(f<.2?.12:0)+(G.boons.lure?.2:0);if(c.sp.r==='l'&&f>.25)p=.02;return clamp(p,.02,.96)}
+function capChance(c){if(G.tut)return 1;const f=c.hp/c.maxhp;let p=.04+(1-f)*.85*RAR[c.sp.r].cap+(f<.2?.12:0)+(G.boons.lure?.2:0);if(c.sp.r==='l'&&f>.25)p=.02;if(c.stun>0)p=Math.max(p,c.sp.r==='l'?.45:.5+.4*RAR[c.sp.r].cap);return clamp(p,.02,.96)}
 function throwCapsule(d){
   if(G.capsN<=0){ftext(d.x,d.y-30,'Sem cápsulas','#ff9ab8');SFX.fail();return}
-  let best=null,bs=1e9;for(const c of G.cre){if(c.capT>0)continue;const dd=dist(d.x,d.y,c.x,c.y);if(dd>240)continue;const s=dd-(c.hp/c.maxhp<=.35?200:0);if(s<bs&&los(d.x,d.y,c.x,c.y)){bs=s;best=c}}
+  let best=null,bs=1e9;for(const c of G.cre){if(c.capT>0)continue;const dd=dist(d.x,d.y,c.x,c.y);if(dd>240)continue;const s=dd-(c.stun>0?400:c.hp/c.maxhp<=.35?200:0);if(s<bs&&los(d.x,d.y,c.x,c.y)){bs=s;best=c}}
   if(!best){ftext(d.x,d.y-30,'Nenhuma criatura perto','#ff9ab8');return}
   G.capsN--;updCapBtn();SFX.throw();
   G.caps.push({x:d.x,y:d.y,c:best,ph:'fly',t:0,sh:0,thrower:d});
@@ -1017,7 +1019,7 @@ function throwCapsule(d){
 function updCaps(dt){
   for(const k of G.caps){k.t+=dt;const c=k.c;
     if(k.ph==='fly'){const a=Math.atan2(c.y-k.y,c.x-k.x),s=520*dt;k.x+=Math.cos(a)*s;k.y+=Math.sin(a)*s;if(dist(k.x,k.y,c.x,c.y)<c.r+6||c.hp<=0){if(c.hp<=0){k.ph='done';continue}k.ph='shake';k.t=0;c.capT=1;k.p=capChance(c);k.ok=Math.random()<k.p;burst(c.x,c.y,'#ffffff',10,100);}}
-    else if(k.ph==='shake'){k.x=c.x;k.y=c.y;const n=Math.floor(k.t/.5);if(n>k.sh){k.sh=n;SFX.shake();if(!k.ok&&n>=1+Math.floor(k.p*3)){k.ph='done';c.capT=0;c.aggro=c.sp.beh!=='passive'&&c.sp.beh!=='skittish'?true:c.aggro;burst(c.x,c.y,'#ff9ab8',14,140);ftext(c.x,c.y-30,'Escapou!','#ff9ab8',1);SFX.fail()}
+    else if(k.ph==='shake'){k.x=c.x;k.y=c.y;const n=Math.floor(k.t/.5);if(n>k.sh){k.sh=n;SFX.shake();if(!k.ok&&n>=1+Math.floor(k.p*3)){k.ph='done';c.capT=0;c.aggro=c.stun>0?false:c.sp.beh!=='passive'&&c.sp.beh!=='skittish'?true:c.aggro;burst(c.x,c.y,'#ff9ab8',14,140);ftext(c.x,c.y-30,'Escapou!','#ff9ab8',1);SFX.fail()}
         else if(k.ok&&n>=3){k.ph='done';captured(c,k.thrower)}}}
   }
   G.caps=G.caps.filter(k=>k.ph!=='done');
@@ -1092,7 +1094,7 @@ function openChest(c){
 function offerBoons(){
   state='cards';const opts=[...BOONS].sort(()=>Math.random()-.5).slice(0,3);const el=$('cardList');el.innerHTML='';
   for(const b of opts){const bt=document.createElement('button');bt.className='pc';bt.innerHTML=`<span class="ic" style="background:${b.c}">${(G.boons[b.k]||0)+1}</span><span><b>${b.n}</b><small>${b.d}</small></span>`;
-    bt.onclick=()=>{G.boons[b.k]=(G.boons[b.k]||0)+1;if(b.k==='capsule'){G.capsN+=2;updCapBtn()}if(b.k==='shield')for(const d of G.divers)d.shieldUp=true;SFX.buy();showOnly(null);state='play';last=performance.now()};el.appendChild(bt)}
+    bt.onclick=()=>{G.boons[b.k]=(G.boons[b.k]||0)+1;if(b.k==='capsule'){G.capsN+=2;updCapBtn()}if(b.k==='shield')for(const d of G.divers)d.shieldUp=true;SFX.buy();resume()};el.appendChild(bt)}
   showOnly('cardsOv');setTimeout(()=>{const f=el.querySelector('button');f&&f.focus()},50);
 }
 function spawner(dt){
@@ -1156,7 +1158,9 @@ function render(){
     if(c.shiny&&Math.random()<.1)G.parts.push({x:c.x+(Math.random()-.5)*c.r*2,y:c.y+(Math.random()-.5)*c.r*2,vx:0,vy:-10,t:0,life:.6,c:'#ffe9a0',sz:2.5,k:'star'});
     if(c.capT>0)continue;
     const fr=c.hp/c.maxhp;if(fr<1&&!c.boss){g.fillStyle='rgba(0,0,0,.5)';g.fillRect(c.x-16,c.y-c.r-12,32,4);g.fillStyle=fr<=.35?'#ff5c8a':'#6dff9e';g.fillRect(c.x-16,c.y-c.r-12,32*fr,4)}
-    if(fr<=.35&&!c.boss||c.boss&&fr<=.25){g.strokeStyle=hexA('#ff5c8a',.6+.4*Math.sin(t*8));g.lineWidth=2;g.setLineDash([5,4]);g.beginPath();g.arc(c.x,c.y,c.r+10,t*2,t*2+TAU);g.stroke();g.setLineDash([]);
+    if(c.stun>0&&c.capT<=0){for(let i=0;i<3;i++){const a=t*3+i*TAU/3;g.fillStyle='#ffe24a';g.font='700 13px Fredoka,sans-serif';g.textAlign='center';g.fillText('★',c.x+Math.cos(a)*(c.r+6),c.y-c.r-4+Math.sin(a)*5)}
+      ring(g,c.x,c.y,c.r+16,c.stun/STUN,'#ffe24a');g.font='700 11px Fredoka,sans-serif';g.fillStyle='#ffe24a';g.fillText('Capture! '+Math.round(capChance(c)*100)+'%',c.x,c.y+c.r+26)}
+    else if(fr<=.35&&!c.boss||c.boss&&fr<=.25){g.strokeStyle=hexA('#ff5c8a',.6+.4*Math.sin(t*8));g.lineWidth=2;g.setLineDash([5,4]);g.beginPath();g.arc(c.x,c.y,c.r+10,t*2,t*2+TAU);g.stroke();g.setLineDash([]);
       g.fillStyle='#ff9ab8';g.font='600 11px Fredoka,sans-serif';g.textAlign='center';g.fillText(Math.round(capChance(c)*100)+'%',c.x,c.y+c.r+22)}
     if(c.aggro&&!c.boss&&c.st==='wind'){g.fillStyle='#ff5c8a';g.font='700 18px Fredoka,sans-serif';g.textAlign='center';g.fillText('!',c.x,c.y-c.r-16)}
   }
@@ -1330,7 +1334,7 @@ const TUT=[
   {n:'Nadar',txt:()=>TS()?'Arraste o dedo em qualquer lugar da tela para nadar. Siga a seta até o círculo verde.':'Nade com WASD ou as setas. Siga a seta até o círculo verde.',tg:()=>({x:22*T+16,y:15*T,n:'Aqui'}),done:()=>dist(P1().x,P1().y,22*T+16,15*T)<70},
   {n:'Impulso',txt:()=>TS()?'Toque em NADO RÁPIDO para dar um impulso. Serve para fugir e desviar de ataques.':'Aperte ESPAÇO para dar um impulso. Serve para fugir e desviar de ataques.',start:()=>{G.didDash=false},done:()=>G.didDash},
   {n:'Relíquia',txt:()=>'Pegue a relíquia brilhante. Ela vai para a bolsa e vira pérolas, mas só se você voltar vivo para a superfície.',tg:()=>{const l=G.loot.find(l=>l.type==='relic');return l?{x:l.x,y:l.y,n:'Relíquia'}:null},done:()=>G.bag.length>=1},
-  {n:'Lutar',txt:()=>'Um Pinçaco bravo! Chegue perto: o arpão atira sozinho na criatura mais próxima. Use o impulso para desviar.',start:()=>{const c=spawnCreature(SPI.pincaco,14*T,39*T,false);c.aggro=true;c.hp=c.maxhp=36;c.dmg=6;G.tutCre=c},tg:()=>G.tutCre&&G.tutCre.hp>0?{x:G.tutCre.x,y:G.tutCre.y,n:'Pinçaco'}:null,done:()=>G.tutCre&&G.tutCre.hp<=0},
+  {n:'Lutar',txt:()=>'Um Pinçaco bravo! Chegue perto: o arpão atira sozinho na criatura mais próxima. Use o impulso para desviar.',start:()=>{const c=spawnCreature(SPI.pincaco,14*T,39*T,false);c.aggro=true;c.hp=c.maxhp=36;c.dmg=6;G.tutCre=c},tg:()=>G.tutCre&&G.tutCre.hp>0&&!G.tutCre.stun?{x:G.tutCre.x,y:G.tutCre.y,n:'Pinçaco'}:null,done:()=>G.tutCre&&(G.tutCre.hp<=0||G.tutCre.stun>0)},
   {n:'Capturar',txt:()=>'Agora capture a Bolhoca! Chegue perto e deixe o arpão enfraquecer ela até aparecer o anel rosa. Então '+(TS()?'toque em CAPTURAR.':'aperte E.'),start:()=>{tutBolhoca();G.capsN=Math.max(G.capsN,3);updCapBtn()},tg:()=>G.tutCre&&!G.tutCre.gone?{x:G.tutCre.x,y:G.tutCre.y,n:'Bolhoca'}:null,done:()=>G.caught.length>=1},
   {n:'Ostra',txt:()=>'Ostras ancestrais dão um dom só para este mergulho. Fique em cima da ostra até ela abrir e escolha um dom.',tg:()=>{const o=G.chests.find(c=>c.kind==='oyster'&&!c.open);return o?{x:o.x,y:o.y,n:'Ostra'}:null},done:()=>G.oysters>=1&&state==='play'},
   {n:'Voltar',txt:()=>'A maré está subindo do fundo e machuca! Volte ao ELEVADOR e fique dentro dele até o círculo encher. Só assim você leva tudo.',start:()=>{G.tutTide=true;G.tideY=60*T;banner('A maré está subindo!','Volte ao elevador');SFX.warn()},tg:()=>({x:G.lift.x,y:G.lift.y,n:'Elevador'}),done:()=>false}

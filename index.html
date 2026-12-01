@@ -97,6 +97,7 @@ p{margin:6px 0;line-height:1.4;color:#cfe8ef;font-size:15px}
 .bar{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--biolum),#a8fff0);border-radius:4px}
 .seg{display:flex;gap:6px;margin-top:6px}.seg button{flex:1;min-width:0;border-radius:12px;border:2px solid var(--line);background:rgba(0,0,0,.25);padding:8px 2px;font:600 13px var(--ui)}
 .seg button.on{border-color:var(--biolum);background:rgba(79,240,216,.16);color:#bffff4}
+.lvseg button:first-child,.lvseg button:last-child{flex:0 0 52px;font-size:18px}.seg button:disabled{opacity:.3}
 .lab{font:600 12px var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--kelp);margin:12px 0 0}
 .partner{display:flex;align-items:center;gap:12px;background:rgba(0,0,0,.25);border:2px solid var(--line);border-radius:16px;padding:8px 10px;margin-top:8px;width:100%;text-align:left}
 .partner canvas{width:64px;height:64px;flex:none}
@@ -182,6 +183,7 @@ kbd{font:600 12px var(--ui);border:1px solid var(--line-hi);border-radius:5px;pa
     <div class="seg" id="teamSeg"></div>
     <div class="lab">Mergulho</div>
     <div class="seg" id="modeSeg"></div>
+    <div id="lvBox"><div class="lab">Nível do abismo</div><div class="seg lvseg" id="lvSeg"></div></div>
     <button class="btn" id="bDive">Mergulhar<small id="diveSub"></small></button>
     <button class="btn sec" id="bResume" hidden>Continuar mergulho salvo</button>
     <button class="btn sec" id="bTut" hidden>Treinamento (tutorial jogável)</button>
@@ -395,8 +397,28 @@ const ACH=[
   {k:'revive',n:'Ninguém fica pra trás',d:'Reanime um companheiro',r:30},
   {k:'legend',n:'Lenda na cápsula',d:'Capture uma criatura lendária',r:200},
   {k:'lv10',n:'Mergulhador veterano',d:'Chegue ao nível 10 de conta',r:120},
-  {k:'coop',n:'Bando unido',d:'Extraia com uma equipe de 4',r:50}
+  {k:'coop',n:'Bando unido',d:'Extraia com uma equipe de 4',r:50},
+  {k:'abl3',n:'Descendo',d:'Cumpra o contrato do nível 3 do abismo',r:60},
+  {k:'abl6',n:'Sem medo do escuro',d:'Cumpra o contrato do nível 6 do abismo',r:120},
+  {k:'abl10',n:'Senhor do Abismo',d:'Cumpra o contrato do nível 10 do abismo',r:250},
+  {k:'elite',n:'Domador de fúria',d:'Derrote uma criatura furiosa',r:40},
+  {k:'buoy',n:'Correio submarino',d:'Envie a bolsa por uma boia de envio',r:30},
+  {k:'bounty',n:'Caçador de contratos',d:'Complete as 3 missões de um mergulho',r:80}
 ];
+/* ============ níveis do abismo ============ */
+const LVMAX=99;
+function LVL(L){L=Math.max(1,L|0);const k=L-1;return {L,hp:1+.16*k,dmg:1+.09*k,val:1+.12*k,cnt:1+.07*Math.min(k,12),elite:Math.min(.32,.02+.03*k),
+  quota:Math.round(170*Math.pow(L,1.45)/10)*10,dur:540+45*Math.min(k,6),rows:180+24*Math.min(k,5),spawn:Math.max(.5,1-.05*k),buoys:[1,2,2+(L>=4?1:0)]}}
+const BOUNTY=[
+  {k:'cap',n:L=>'Capture '+(1+Math.floor(L/3))+' criatura(s)',g:L=>1+Math.floor(L/3)},
+  {k:'kill',n:L=>'Derrote '+(8+3*L)+' criaturas',g:L=>8+3*L},
+  {k:'elite',n:L=>'Derrote '+(1+Math.floor(L/4))+' criatura(s) furiosa(s)',g:L=>1+Math.floor(L/4)},
+  {k:'chest',n:L=>'Abra '+(2+Math.floor(L/4))+' baús',g:L=>2+Math.floor(L/4)},
+  {k:'deep',n:L=>'Chegue a '+Math.min(150+50*L,520)+' m',g:L=>Math.min(150+50*L,520)},
+  {k:'send',n:L=>'Use '+(1+Math.floor(L/3))+' boia(s) de envio',g:L=>1+Math.floor(L/3)},
+  {k:'rare',n:()=>'Capture uma criatura rara ou melhor',g:()=>1}
+];
+const bountyRew=L=>40+20*L;
 const QUESTS=[
   {k:'cap',n:'Capture {g} criaturas',g:[2,4],r:120},
   {k:'kill',n:'Derrote {g} criaturas',g:[12,25],r:100},
@@ -427,9 +449,9 @@ const DEF={perolas:300,conchas:60,tickets:1,xp:0,lv:1,up:{},col:{},seen:{},partn
   cos:{own:{'suit:classico':1,'lamp:ambar':1,'fx:bolhas':1,'trail:nada':1},eq:{suit:'classico',lamp:'ambar',fx:'bolhas',trail:'nada'}},
   deco:{},pass:{xp:0,prem:false,got:{}},sub:false,gacha:{pity:0,pulls:0},daily:{last:'',streak:0},q:{day:'',list:[]},ach:{},
   stats:{runs:0,ext:0,fail:0,caps:0,kills:0,best:0,deep:0,relics:0},chal:{},team:1,mode:'normal',buy:{},capBoost:0,
-  set:{music:true,sfx:true,shake:true},inv:'',invUsed:false,tut:0,v:1};
+  set:{music:true,sfx:true,shake:true},inv:'',invUsed:false,tut:0,v:1,lvl:1,lvlSel:1,lvlClr:{}};
 let META=Object.assign(JSON.parse(JSON.stringify(DEF)),store.get('abismo_meta',{}));
-for(const k of ['up','col','seen','cos','deco','pass','gacha','daily','q','ach','stats','chal','buy','set'])META[k]=Object.assign(JSON.parse(JSON.stringify(DEF[k])),META[k]||{});
+for(const k of ['up','col','seen','cos','deco','pass','gacha','daily','q','ach','stats','chal','buy','set','lvlClr'])META[k]=Object.assign(JSON.parse(JSON.stringify(DEF[k])),META[k]||{});
 META.cos.own=Object.assign({},DEF.cos.own,META.cos.own);META.cos.eq=Object.assign({},DEF.cos.eq,META.cos.eq);
 if(!META.inv)META.inv=Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[(Math.random()*32)|0]).join('');
 const save=()=>store.set('abismo_meta',META);
@@ -650,7 +672,7 @@ let W=innerWidth,H=innerHeight,DPR=1;
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);LC.width=Math.ceil(W/2);LC.height=Math.ceil(H/2)}
 const LC=document.createElement('canvas'),lctx=LC.getContext('2d');
 addEventListener('resize',resize);
-const T=32,COLS=44,ROWS=180,ZH=60,MPT=3; // metros por tile
+const T=32,COLS=44,MPT=3;let ROWS=180,ZH=60; // metros por tile
 let state='menu',G=null,last=performance.now();
 const lightSpr=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');const gr=g.createRadialGradient(64,64,0,64,64,64);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.45,'rgba(255,255,255,.75)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);return c})();
 const MODS=[
@@ -701,7 +723,9 @@ function startRun(mode,resumeData){
   const daily=mode==='daily';
   const seed=resumeData?resumeData.seed:daily?hashStr('abismo'+dayKey()):(Math.random()*1e9)|0;
   const R=mulberry(seed);
-  G={seed,mode,t:0,dur:480,map:null,divers:[],cre:[],shots:[],eshots:[],loot:[],parts:[],texts:[],chests:[],beacons:[],caps:[],plants:[],snow:[],
+  const tutM=mode==='tut',Lv=tutM?1:resumeData&&resumeData.L?resumeData.L:daily?3:(META.lvlSel||1),lv=LVL(Lv);
+  ROWS=tutM?180:lv.rows;ZH=ROWS/3;
+  G={seed,mode,L:Lv,lv,quota:daily||tutM?0:lv.quota,sent:0,sentN:0,buoys:[],bounties:[],elites:0,chestsN:0,t:0,dur:tutM?480:lv.dur,map:null,divers:[],cre:[],shots:[],eshots:[],loot:[],parts:[],texts:[],chests:[],beacons:[],caps:[],plants:[],snow:[],
     bag:[],frag:0,caught:[],boons:{},kills:0,relN:0,deep:0,zoneI:0,zoneSeen:{0:1},msgs:[],shake:0,camX:0,camY:0,zoom:1,spawnT:4,boss:null,tideBorn:false,ended:false,
     capsN:4+(META.up.cap||0)+(META.capBoost>0?2:0),mods:[],chunks:new Map(),warned:0,oysters:0,revives:0,tutT:0,banner:null,lastHurt:0};
   if(daily){G.mods=[MODS[seed%MODS.length]];}
@@ -720,15 +744,17 @@ function startRun(mode,resumeData){
   for(let z=0;z<(tut?0:3);z++){
     const spots=openSpots(R,z,z===0?14:0);
     const take=()=>spots.splice((R()*spots.length)|0,1)[0];
-    const nC=Math.round([20,24,24][z]*swarm);
+    const nC=Math.round([20,24,24][z]*swarm*lv.cnt*(ZH/60));
     for(let i=0;i<nC&&spots.length;i++){const p=take();spawnCreature(pickSpecies(z,R),p[0]*T+T/2,p[1]*T+T/2,R()<1/40)}
-    for(let i=0;i<14&&spots.length;i++){const p=take();dropRelic(p[0]*T+T/2,p[1]*T+T/2,z,R)}
+    for(let i=0;i<Math.round([11,14,16][z]*(ZH/60))&&spots.length;i++){const p=take();dropRelic(p[0]*T+T/2,p[1]*T+T/2,z,R)}
+    {const bs=spots.filter(p=>p[1]>z*ZH+(z?0:16));for(let i=0;i<lv.buoys[z]&&bs.length;i++){const p=bs.splice((R()*bs.length)|0,1)[0];G.buoys.push({x:p[0]*T+T/2,y:p[1]*T+T/2,st:'idle',prog:0,t:0})}}
     for(let i=0;i<10&&spots.length;i++){const p=take();for(let k=0;k<4;k++)G.loot.push({type:'frag',x:p[0]*T+T/2+(R()-.5)*30,y:p[1]*T+T/2+(R()-.5)*30,v:3+z*2,t:R()*9})}
     for(let i=0;i<4&&spots.length;i++){const p=take();G.chests.push({x:p[0]*T+T/2,y:p[1]*T+T/2+6,kind:'chest',open:false,prog:0,z})}
     for(let i=0;i<2&&spots.length;i++){const p=take();G.chests.push({x:p[0]*T+T/2,y:p[1]*T+T/2+6,kind:'oyster',open:false,prog:0,z})}
     if(z>0){const deep=spots.filter(p=>p[1]>z*ZH+ZH*.45&&p[1]<(z+1)*ZH-14);const p=deep.length?deep[(R()*deep.length)|0]:take();if(p)G.beacons.push({x:p[0]*T+T/2,y:p[1]*T+T/2,st:'idle',t:0,prog:0})}
     if(z===0){for(let i=0;i<3;i++)G.loot.push({type:'cap',x:G.lift.x+(i-1)*70,y:G.lift.y+150+R()*80,t:0})}
   }
+  if(!tut&&mode!=='daily'){const pool=[...BOUNTY].sort(()=>R()-.5).slice(0,3);G.bounties=pool.map(b=>({k:b.k,n:b.n(Lv),g:b.g(Lv),p:0,done:0}))}
   // chefe
   if(!tut){const b=spawnCreature(SPI.leviatinho,COLS/2*T,(ROWS-11)*T,R()<1/20);b.boss=true;b.home={x:b.x,y:b.y};G.boss=b}
   // plantas
@@ -741,7 +767,7 @@ function startRun(mode,resumeData){
   state='play';
   showOnly(null);$('touch').hidden=!isTouch();$('hudbtns').hidden=false;updCapBtn();
   if(!resumeData){if(META.capBoost>0){META.capBoost--;save()}
-    if(tut)banner('Treinamento','Aprenda a mergulhar em 7 passos');else banner(ZONES[0].n,daily?'Desafio diário · '+G.mods[0].n:'Junte relíquias, capture criaturas e volte antes da maré');
+    if(tut)banner('Treinamento','Aprenda a mergulhar em 7 passos');else banner(daily?ZONES[0].n:'Nível '+Lv+' do abismo',daily?'Desafio diário · '+G.mods[0].n:'Contrato: leve '+fmt(G.quota)+' em tesouro para a superfície');
     if(!META.tut&&!tut)G.tutT=1}
   musicTension=0;
 }
@@ -751,6 +777,8 @@ function spawnCreature(sp,x,y,shiny){
   const hp=Math.round(28*RAR[sp.r].hp*zm*(sp.beh==='boss'?2.4:1));
   const c={sp,x,y,vx:0,vy:0,r:sp.sz*.9,hp,maxhp:hp,shiny,dir:1,t:Math.random()*9,seed:Math.random()*9,st:'wander',tx:x,ty:y,atkT:1+Math.random()*2,chT:0,slowT:0,hurt:0,
     aggro:sp.beh==='melee'||sp.beh==='charger'||sp.beh==='ranged'||sp.beh==='boss'||sp.beh==='tide'||(G.mods&&G.mods.some(m=>m.k==='aggro')),tint:0,dmg:Math.round((7+5*['c','r','e','l'].indexOf(sp.r))*(1+.25*Math.max(0,sp.z))),seenP:false,capT:0};
+  if(G.lv&&!G.tut){c.hp=c.maxhp=Math.round(c.hp*G.lv.hp);c.dmg=Math.round(c.dmg*G.lv.dmg);
+    if(sp.beh!=='boss'&&sp.beh!=='tide'&&sp.r!=='l'&&Math.random()<G.lv.elite){c.elite=true;c.hp=c.maxhp=Math.round(c.hp*2.2);c.dmg=Math.round(c.dmg*1.35);c.r*=1.2;c.aggro=true}}
   G.cre.push(c);return c;
 }
 function dropRelic(x,y,z,R){R=R||Math.random;const pool=RELICS.filter(r=>r.z<=z);const it=R()<.55?pool.filter(r=>r.z===z):pool;const r=(it.length?it:pool)[(R()*(it.length?it:pool).length)|0];
@@ -825,7 +853,7 @@ function update(dt){
   G.shake=Math.max(0,G.shake-dt*20);
   // zonas / profundidade
   const p1=humansAlive()[0];
-  if(p1){const z=zoneOf(p1.y);G.zoneI=z;G.deep=Math.max(G.deep,Math.round(p1.y/T*MPT));if(!G.zoneSeen[z]){G.zoneSeen[z]=1;banner(ZONES[z].n,['','Mais escuro, mais criaturas raras','O fundo do abismo. O Leviatinho vive aqui.'][z]);achieve(z===1?'zone2':'zone3')}}
+  if(p1){const z=zoneOf(p1.y);G.zoneI=z;G.deep=Math.max(G.deep,Math.round(p1.y/T*MPT));bProg('deep',G.deep,true);if(!G.zoneSeen[z]){G.zoneSeen[z]=1;banner(ZONES[z].n,['','Mais escuro, mais criaturas raras','O fundo do abismo. O Leviatinho vive aqui.'][z]);achieve(z===1?'zone2':'zone3')}}
   camera(dt);
   // fim
   const hs=humansAlive();
@@ -962,7 +990,8 @@ function killCre(c){
   if(Math.random()<.12)G.loot.push({type:'heal',x:c.x,y:c.y,t:0});
   if(Math.random()<.06)G.loot.push({type:'cap',x:c.x+10,y:c.y,t:0});
   if(c.boss){G.loot.push({type:'relic',x:c.x,y:c.y,item:RELICS[6],t:0});achieve('boss');banner('Leviatinho derrotado!','Pegue o Coração do Abismo e suba!');G.boss=null}
-  qProg('kill',1);
+  if(c.elite){G.elites++;achieve('elite');bProg('elite',1);const z=Math.max(0,c.sp.z);const pool=RELICS.filter(r=>r.z<=Math.min(2,z+1));G.loot.push({type:'relic',x:c.x,y:c.y,item:pick(pool),t:0,vx:(Math.random()-.5)*120,vy:-80});ftext(c.x,c.y-30,'Furioso derrotado!','#ff5c8a',1)}
+  qProg('kill',1);bProg('kill',1);
 }
 function updShots(dt){
   for(const s of G.shots){s.life-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;if(solidAt(s.x,s.y)){s.life=0;burst(s.x,s.y,'#9fe8dc',4,60,2);continue}
@@ -997,10 +1026,11 @@ function captured(c,who){
   c.gone=true;c.hp=0;const fx=COS.fx.find(f=>f.id===META.cos.eq.fx);
   for(let i=0;i<26;i++){const a=Math.random()*TAU,v=60+Math.random()*160;G.parts.push({x:c.x,y:c.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0,life:.9+Math.random()*.4,c:fx.c==='rainbow'?rainbow(i/8):fx.c,sz:3+Math.random()*3,k:fx.id==='bolhas'?'bub':fx.id==='coracoes'?'heart':fx.id==='raios'?'bolt':'star'})}
   G.caught.push({id:c.sp.id,shiny:c.shiny});ftext(c.x,c.y-34,(c.shiny?'✦ ':'')+c.sp.n+' capturado!',RAR[c.sp.r].col,1);SFX.catch();META.seen[c.sp.id]=1;
-  qProg('cap',1);
+  qProg('cap',1);bProg('cap',1);if(c.sp.r!=='c')bProg('rare',1);
   if(c.boss){G.boss=null;G.loot.push({type:'relic',x:c.x,y:c.y,item:RELICS[6],t:0});achieve('boss');banner('Leviatinho capturado!','Inacreditável. Agora suba com ele!')}
 }
 function bagCap(){const humans=G.divers.filter(d=>!d.dead).length;return 6+2*(META.up.bag||0)+2*(humans-1)}
+const runTotal=()=>G.sent+bagVal();
 function updLoot(dt){
   const mag=G.boons.magnet?150:60;
   for(const l of G.loot){l.t+=dt;if(l.vx){l.x+=l.vx*dt;l.y+=l.vy*dt;l.vx*=.9;l.vy*=.9;if(Math.abs(l.vx)<1)l.vx=0}
@@ -1015,10 +1045,34 @@ function updLoot(dt){
       else if(l.type==='heal'){best.hp=Math.min(best.maxhp,best.hp+30);ftext(l.x,l.y-20,'+30 vida','#6dff9e');SFX.pick()}}}
   G.loot=G.loot.filter(l=>!l.got);
 }
-const relVal=r=>Math.round(r.v*(G&&G.mods.some(m=>m.k==='rich')?1.5:1));
+const relVal=r=>Math.round(r.v*(G&&G.mods.some(m=>m.k==='rich')?1.5:1)*(G&&G.lv&&!G.tut?G.lv.val:1));
+const bagVal=()=>Math.round(G.bag.reduce((a,r)=>a+relVal(r),0)+G.frag);
+function bProg(k,v,set){if(!G||!G.bounties)return;for(const b of G.bounties){if(b.k!==k||b.done)continue;b.p=set?Math.max(b.p,v):b.p+v;if(b.p>=b.g){b.p=b.g;b.done=1;toast('Missão do mergulho: '+b.n+' ✓');SFX.catch();if(G.bounties.every(x=>x.done))achieve('bounty')}}}
+function updBuoys(dt){
+  const hs=G.divers.filter(d=>!d.dead&&!d.downed&&d.human);
+  if(G.quota&&!G.qDoneShown&&runTotal()>=G.quota){G.qDoneShown=1;banner('Contrato cumprido!','Volte vivo para liberar o nível '+(G.L+1)+'. Tudo a mais vira pérolas.');SFX.catch()}
+  for(const b of G.buoys){b.t+=dt;
+    if(b.st==='idle'&&G.tideY<b.y+10){b.st='lost'}
+    if(b.st==='idle'){const n=hs.some(d=>dist(d.x,d.y,b.x,b.y)<54);
+      if(n&&G.bag.length+(G.frag>=1?1:0)>0){b.prog+=dt/1.6;if(b.prog>=1){const v=bagVal(),k=G.bag.length;G.sent+=v;G.sentN+=k;G.bag=[];G.frag=0;b.st='up';b.t=0;b.prog=0;achieve('buoy');bProg('send',1);
+        banner('Bolsa enviada! +'+fmt(v),'Esse tesouro já está garantido, mesmo se a maré te pegar. Continue descendo!');SFX.extract();burst(b.x,b.y,'#ffa64d',26,160);bubbles(b.x,b.y,20)}}
+      else{if(n&&!b.hint){b.hint=1;ftext(b.x,b.y-50,'Bolsa vazia: volte com relíquias','#ffc857')}b.prog=Math.max(0,b.prog-dt);if(!n)b.hint=0}}
+  }
+}
+function drawBuoy(g,b,t){
+  if(b.st==='up'){const k=Math.min(1,b.t/2.2);if(k>=1)return;g.save();g.globalAlpha=1-k;g.translate(b.x,b.y-k*420);}else g.save(),g.translate(b.x,b.y);
+  const col=b.st==='lost'?'#555':b.st==='used'?'#666':'#ffa64d',bob=Math.sin(t*2.4+b.x)*3;
+  g.strokeStyle='rgba(200,230,255,.35)';g.lineWidth=1.5;g.beginPath();g.moveTo(0,14);g.lineTo(0,-10+bob);g.stroke();
+  g.fillStyle='#24303a';g.fillRect(-9,12,18,6);
+  g.fillStyle=col;ell(g,0,-18+bob,13,13);g.fill();g.fillStyle='#fff3e0';g.fillRect(-13,-20+bob,26,4);
+  g.fillStyle='#24303a';g.beginPath();g.moveTo(0,-27+bob);g.lineTo(6,-19+bob);g.lineTo(2,-19+bob);g.lineTo(2,-12+bob);g.lineTo(-2,-12+bob);g.lineTo(-2,-19+bob);g.lineTo(-6,-19+bob);g.fill();
+  g.restore();
+  if(b.st==='idle'){g.font='600 11px Fredoka,sans-serif';g.textAlign='center';g.fillStyle='#ffc28a';g.fillText(G.bag.length?'Boia de envio: fique perto':'Boia de envio',b.x,b.y-42);if(b.prog>0)ring(g,b.x,b.y-18,26,b.prog,'#ffa64d')}
+}
 function updObjects(dt){
   const hs=G.divers.filter(d=>!d.dead&&!d.downed);
   const near=(x,y,r,humanOnly)=>hs.some(d=>(!humanOnly||d.human)&&dist(d.x,d.y,x,y)<r);
+  updBuoys(dt);
   for(const c of G.chests){if(c.open)continue;if(near(c.x,c.y,40)){c.prog+=dt/.9;if(c.prog>=1)openChest(c)}else c.prog=Math.max(0,c.prog-dt)}
   for(const b of G.beacons){
     if(b.st!=='lost'&&G.tideY<b.y+10){b.st='lost';banner('Um sinalizador afundou na maré','Restam o elevador e os sinalizadores acima da maré')}
@@ -1030,7 +1084,7 @@ function updObjects(dt){
   const L=G.lift;if(G.tut&&G.tutI<6)return;if(!G.leftLift&&hs.some(d=>d.human&&dist(d.x,d.y,L.x,L.y)>320))G.leftLift=true;if(G.leftLift&&near(L.x,L.y,70,true)){L.prog+=dt/2.4;if(L.prog>=1){endRun(true,'Subiram pelo elevador','lift');return}}else L.prog=Math.max(0,L.prog-dt*.7);
 }
 function openChest(c){
-  c.open=true;SFX.catch();burst(c.x,c.y,c.kind==='oyster'?'#ffe9a0':'#ffc857',20,140);
+  c.open=true;SFX.catch();if(c.kind==='chest'){G.chestsN++;bProg('chest',1)}burst(c.x,c.y,c.kind==='oyster'?'#ffe9a0':'#ffc857',20,140);
   if(c.kind==='chest'){for(let i=0;i<2+(c.z>0?1:0);i++){const pool=RELICS.filter(r=>r.z<=c.z);G.loot.push({type:'relic',x:c.x,y:c.y-10,item:pick(pool),t:0,vx:(Math.random()-.5)*200,vy:-60-Math.random()*100})}
     if(Math.random()<.6)G.loot.push({type:'cap',x:c.x,y:c.y-10,t:0,vx:(Math.random()-.5)*200,vy:-80});if(Math.random()<.4)G.loot.push({type:'heal',x:c.x,y:c.y-10,t:0,vx:(Math.random()-.5)*200,vy:-80})}
   else{G.oysters++;qProg('oyster',1);offerBoons()}
@@ -1043,7 +1097,7 @@ function offerBoons(){
 }
 function spawner(dt){
   if(G.tut)return;
-  G.spawnT-=dt;if(G.spawnT>0)return;G.spawnT=5;
+  G.spawnT-=dt;if(G.spawnT>0)return;G.spawnT=5*(G.lv?G.lv.spawn:1);
   const hs=humansAlive();if(!hs.length)return;
   if(G.cre.length<70){const p=hs[0];for(let tries=0;tries<12;tries++){const a=Math.random()*TAU,r=560+Math.random()*300;const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;if(y<14*T||y>G.tideY-40||y>(ROWS-24)*T)continue;if(!hits(x,y,16)){spawnCreature(pickSpecies(zoneOf(y),Math.random),x,y,Math.random()<1/40);break}}}
   if(!G.tideBorn&&G.tideY<ROWS*T*.62){G.tideBorn=true;const c=spawnCreature(SPI.marefago,COLS/2*T,G.tideY-30,Math.random()<1/20);c.aggro=true;banner('Algo nasceu da maré...','O Maréfago está caçando. Dizem que dá para capturá-lo.');SFX.boss()}
@@ -1092,10 +1146,12 @@ function render(){
   // elevador
   const L=G.lift;drawLift(g,L,t);
   for(const b of G.beacons)if(inV(b.x,b.y,60))drawBeacon(g,b,t);
+  for(const b of G.buoys)if(inV(b.x,b.y-200,260))drawBuoy(g,b,t);
   for(const c of G.chests)if(inV(c.x,c.y,30))drawChest(g,c,t);
   for(const l of G.loot)if(inV(l.x,l.y))drawLoot(g,l,t);
   // criaturas
-  for(const c of G.cre){if(!inV(c.x,c.y,c.r*3))continue;g.save();g.translate(c.x,c.y);const sc=c.capT>0?.6:1;g.scale(sc,sc);
+  for(const c of G.cre){if(!inV(c.x,c.y,c.r*3))continue;if(c.elite&&c.hp>0){const pr=1+.08*Math.sin(t*6+c.seed);g.strokeStyle=hexA('#ff3b5c',.75);g.lineWidth=3;g.beginPath();g.arc(c.x,c.y,c.r*1.45*pr,0,TAU);g.stroke();g.fillStyle=hexA('#ff3b5c',.12);g.fill()}
+    g.save();g.translate(c.x,c.y);const sc=(c.capT>0?.6:1)*(c.elite?1.2:1);g.scale(sc,sc);
     drawCreature(g,c.sp,{t:c.t,shiny:c.shiny,dir:c.dir,hurt:c.hurt,seed:c.seed,tint:c.tint});g.restore();
     if(c.shiny&&Math.random()<.1)G.parts.push({x:c.x+(Math.random()-.5)*c.r*2,y:c.y+(Math.random()-.5)*c.r*2,vx:0,vy:-10,t:0,life:.6,c:'#ffe9a0',sz:2.5,k:'star'});
     if(c.capT>0)continue;
@@ -1180,7 +1236,7 @@ function lighting(){
   for(const p of G.plants)L(p.x,p.y-p.h*p.up,p.k===1?70:45,.55);
   for(const c of G.cre){if(c.sp.glow)L(c.x,c.y,c.sp.beh==='boss'?200:90,.8)}
   for(const s of G.shots)L(s.x,s.y,40,.6);for(const s of G.eshots)L(s.x,s.y,36,.6);
-  L(G.lift.x,G.lift.y,220);for(const b of G.beacons)L(b.x,b.y-30,b.st==='ready'?200:110);
+  L(G.lift.x,G.lift.y,220);for(const b of G.beacons)L(b.x,b.y-30,b.st==='ready'?200:110);for(const b of G.buoys)if(b.st==='idle')L(b.x,b.y-18,90);
   for(const l of G.loot)if(l.type==='relic')L(l.x,l.y,40,.7);
   g.globalAlpha=1;g.globalCompositeOperation='source-over';
   ctx.drawImage(LC,0,0,W,H);
@@ -1192,6 +1248,7 @@ function lighting(){
   for(const d of G.divers)if(!d.dead){const lc=lampCol(d.lamp,t);glow(ctx,d.x+d.face*10,d.y-9,26,lc.startsWith('hsl')?'#ffffff':lc,.55)}
   for(const l of G.loot)if(l.type==='relic')glow(ctx,l.x,l.y,18,l.item.c,.6);
   for(const b of G.beacons)glow(ctx,b.x,b.y-34,30,b.st==='ready'?'#4ff0d8':b.st==='calling'?'#ffc857':'#ff7aa2',.8);
+  for(const b of G.buoys)if(b.st==='idle')glow(ctx,b.x,b.y-18,24,'#ffa64d',.7);
   ctx.restore();
 }
 function hud(){
@@ -1206,27 +1263,31 @@ function hud(){
   // maré e profundidade
   const hs=humansAlive();const p1=hs[0];
   if(p1){const depth=Math.round(p1.y/T*MPT),tideD=Math.max(0,Math.round((G.tideY-p1.y)/T*MPT));
-    const cx=W/2,oy=W<560?Math.max(66,G.divers.length*23+4):0;g.textAlign='center';g.font='400 20px Bungee,sans-serif';g.fillStyle='#e6fbff';g.fillText(depth+' m',cx,sT+26+oy);
+    const cx=W/2,oy=hudOy();g.textAlign='center';g.font='400 20px Bungee,sans-serif';g.fillStyle='#e6fbff';g.fillText(depth+' m',cx,sT+26+oy);
     g.font='600 12px Fredoka,sans-serif';const tc=tideD<30?'#ff5c8a':tideD<80?'#ffc857':'#b38aff';g.fillStyle=tc;
     g.fillText(G.tideY>=ROWS*T-2?'Maré parada no fundo':'Maré a '+tideD+' m abaixo de você',cx,sT+44+oy);
     g.fillStyle=hexA('#e6fbff',.7);g.fillText(ZONES[zoneOf(p1.y)].n+(G.mods.length?' · '+G.mods[0].n:''),cx,sT+60+oy)}
   // bolsa
   g.textAlign='right';const rx=W-safeR()-58;g.font='600 13px Fredoka,sans-serif';
-  const val=Math.round(G.bag.reduce((a,r)=>a+relVal(r),0)+G.frag);
-  g.fillStyle='rgba(4,16,26,.6)';g.fillRect(rx-130,sT+2,134,60);
-  g.fillStyle='#e6fbff';g.fillText('Bolsa '+G.bag.length+'/'+bagCap(),rx,sT+18);g.fillStyle='#ffc857';g.fillText('Valor '+fmt(val),rx,sT+36);g.fillStyle='#ff9ab8';g.fillText('Cápsulas '+G.capsN+' · Criaturas '+G.caught.length,rx,sT+54);
+  const val=bagVal(),hasQ=G.quota>0&&!G.tut,bh=hasQ?96:60;
+  g.fillStyle='rgba(4,16,26,.6)';g.fillRect(rx-140,sT+2,144,bh);
+  g.fillStyle=G.bag.length>=bagCap()?'#ff9ab8':'#e6fbff';g.fillText('Bolsa '+G.bag.length+'/'+bagCap(),rx,sT+18);g.fillStyle='#ffc857';g.fillText('Valor '+fmt(val)+(G.sent?' · Enviado '+fmt(G.sent):''),rx,sT+36);g.fillStyle='#ff9ab8';g.fillText('Cápsulas '+G.capsN+' · Criaturas '+G.caught.length,rx,sT+54);
+  if(hasQ){const tot=runTotal(),ok=tot>=G.quota;g.fillStyle=ok?'#8aff7a':'#e6fbff';g.fillText((ok?'✓ ':'')+'Contrato '+fmt(Math.min(tot,G.quota))+'/'+fmt(G.quota),rx,sT+72);
+    g.fillStyle='rgba(255,255,255,.12)';g.fillRect(rx-130,sT+80,130,6);g.fillStyle=ok?'#8aff7a':'#ffc857';g.fillRect(rx-130,sT+80,130*Math.min(1,tot/G.quota),6);
+    const bd=G.bounties.filter(b=>b.done).length;g.font='600 11px Fredoka,sans-serif';g.fillStyle='#b38aff';g.fillText('Missões '+bd+'/'+G.bounties.length+' · Nível '+G.L,rx,sT+96)}
   // medidor lateral
-  const mh=Math.min(H*.42,260),mx=W-safeR()-14,my=sT+(W<560?150:80);
+  const mh=Math.min(H*.42,260),mx=W-safeR()-14,my=sT+(W<560?hudOy()+90:(G.quota&&!G.tut?110:80));
   g.fillStyle='rgba(4,16,26,.6)';g.fillRect(mx-6,my,12,mh);
   for(let z=0;z<3;z++){g.fillStyle=hexA(ZONES[z].rim,.25);g.fillRect(mx-6,my+mh*z/3,12,mh/3-1)}
   const Y=v=>my+mh*clamp(v/(ROWS*T),0,1);
   g.fillStyle='rgba(138,92,255,.8)';g.fillRect(mx-6,Y(G.tideY),12,my+mh-Y(G.tideY));
   g.fillStyle='#4ff0d8';g.fillRect(mx-9,Y(G.lift.y)-2,18,4);
   for(const b of G.beacons){if(b.st==='lost')continue;g.fillStyle=b.st==='ready'?'#4ff0d8':'#ff7aa2';g.fillRect(mx-9,Y(b.y)-1.5,18,3)}
+  for(const b of G.buoys)if(b.st==='idle'){g.fillStyle='#ffa64d';ell(g,mx,Y(b.y),3.5,3.5);g.fill()}
   if(G.boss){g.fillStyle='#ffc857';g.fillRect(mx-4,Y(G.boss.y)-4,8,8)}
   for(const d of G.divers)if(!d.dead){g.fillStyle=d.col;ell(g,mx,Y(d.y),4,4);g.fill()}
   // setas para saídas
-  if(p1){const targets=[{x:G.lift.x,y:G.lift.y,c:'#4ff0d8',n:'Elevador'}];for(const b of G.beacons)if(b.st==='ready'||b.st==='calling')targets.push({x:b.x,y:b.y,c:'#ffc857',n:'Resgate'});if(G.tut){targets.length=0;if(G.tutT2)targets.push({x:G.tutT2.x,y:G.tutT2.y,c:'#8aff7a',n:G.tutT2.n||'Objetivo'})}
+  if(p1){const targets=[{x:G.lift.x,y:G.lift.y,c:'#4ff0d8',n:'Elevador'}];for(const b of G.beacons)if(b.st==='ready'||b.st==='calling')targets.push({x:b.x,y:b.y,c:'#ffc857',n:'Resgate'});if(G.bag.length>=bagCap()-1&&G.bag.length){let nb=null,nd=1e9;for(const b of G.buoys){if(b.st!=='idle')continue;const dd=dist(b.x,b.y,p1.x,p1.y);if(dd<nd){nd=dd;nb=b}}if(nb)targets.push({x:nb.x,y:nb.y,c:'#ffa64d',n:'Boia'})}if(G.tut){targets.length=0;if(G.tutT2)targets.push({x:G.tutT2.x,y:G.tutT2.y,c:'#8aff7a',n:G.tutT2.n||'Objetivo'})}
     for(const tg of targets){const [sx,sy]=toS(tg.x,tg.y);if(sx>40&&sx<W-40&&sy>90&&sy<H-40)continue;const a=Math.atan2(sy-H/2,sx-W/2);const r=Math.min(W,H)/2-56;const ax=W/2+Math.cos(a)*r,ay=H/2+Math.sin(a)*r*.9;
       g.save();g.translate(ax,ay);g.rotate(a);g.fillStyle=tg.c;g.beginPath();g.moveTo(14,0);g.lineTo(-6,-9);g.lineTo(-6,9);g.fill();g.restore();g.textAlign='center';g.font='600 11px Fredoka,sans-serif';g.fillStyle=tg.c;g.fillText(tg.n+' '+Math.round(dist(p1.x,p1.y,tg.x,tg.y)/T*MPT)+' m',ax,ay+22)}}
   // chefe
@@ -1299,14 +1360,16 @@ function objText(){
   if(G.beacons.some(b=>b.st==='calling'))return {k:'Objetivo',t:'Defenda o sinalizador até a cápsula de resgate chegar'};
   if(G.beacons.some(b=>b.st==='ready'))return {k:'Objetivo',t:'Resgate pronto! Fique no sinalizador para sair com tudo'};
   if(G.warned>=1)return {k:'Objetivo',t:'A maré está subindo: volte ao elevador ou use um sinalizador',hot:1};
-  if(G.bag.length>=bagCap())return {k:'Objetivo',t:'Bolsa cheia! Volte ao elevador para guardar o tesouro',hot:1};
+  if(G.bag.length>=bagCap())return {k:'Objetivo',t:G.buoys.some(b=>b.st==='idle')?'Bolsa cheia! Leve a uma boia de envio (laranja, siga a seta) e continue descendo':'Bolsa cheia! Volte ao elevador para guardar o tesouro',hot:1};
+  if(G.quota&&G.t<40)return {k:'Contrato · nível '+G.L,t:'Leve '+fmt(G.quota)+' em tesouro para a superfície. Bolsa cheia? Use as boias de envio laranja e continue descendo.'};
   if(G.t<40)return {k:'Objetivo',t:'Desça, junte relíquias e capture criaturas. Depois volte ao elevador antes da maré.'};
   return null;
 }
+const hudOy=()=>W<560?Math.max(66,G.divers.length*23+4,G.quota&&!G.tut?104:0):0;
 function wrapLines(g,txt,maxW){const words=txt.split(' '),out=[];let cur='';for(const w of words){const tst=cur?cur+' '+w:w;if(g.measureText(tst).width>maxW&&cur){out.push(cur);cur=w}else cur=tst}if(cur)out.push(cur);return out}
 function objectivePanel(g,sT){
   const o=objText();if(!o)return;
-  const nar=W<560,oy=nar?Math.max(66,G.divers.length*23+4)+70:72;
+  const nar=W<560,oy=nar?hudOy()+70:72;
   const pw=nar?W-80:Math.min(480,W-420);if(pw<160)return;
   g.font=(G.tut?'600 15px':'600 13px')+' Fredoka,sans-serif';const lines=wrapLines(g,o.t,pw-24);
   const lh=G.tut?20:17,ph=26+lines.length*lh,x=W/2-pw/2,yT=sT+oy,yB=H-safeB()-(isTouch()?200:(G.boss&&G.boss.awake?70:24))-ph-16;
@@ -1350,14 +1413,22 @@ function endRun(ok,why,how){
   G.ended=true;$('toasts').innerHTML='';state='result';$('touch').hidden=true;$('hudbtns').hidden=true;joy=null;store.set('abismo_run',null);
   const S=META.stats;S.runs++;
   let relics=G.bag.slice(),caught=G.caught.slice(),kept=[];
-  const value=Math.round(relics.reduce((a,r)=>a+relVal(r),0)+G.frag);
-  let pearls=0,xp=0;
+  const bagV=bagVal(),value=bagV+G.sent;
+  let pearls=G.sent,xp=0,lvTxt='',bTxt='';
   if(ok){S.ext++;pearls=value;xp=50+value/6+caught.reduce((a,c)=>a+RAR[SPI[c.id].r].xp,0);
+    const bd=G.bounties.filter(b=>b.done);if(bd.length){const br=bountyRew(G.L)*bd.length;pearls+=br;xp+=25*bd.length;bTxt=`<p class="hint" style="text-align:center">Missões do mergulho: ${bd.length}/${G.bounties.length} · +${fmt(br)} pérolas</p>`}
+    if(G.quota){if(value>=G.quota){const first=!META.lvlClr[G.L];META.lvlClr[G.L]=Math.max(META.lvlClr[G.L]||0,value);xp+=40+15*G.L;
+        if(G.L>=META.lvl&&G.L<LVMAX){META.lvl=G.L+1;META.lvlSel=G.L+1}
+        let rw='';if(first){const c=10+5*G.L;META.conchas+=c;rw=' · +'+c+' conchas';if(G.L%5===0){META.tickets+=1;rw+=' · +1 ticket'}}
+        if(G.L>=3)achieve('abl3');if(G.L>=6)achieve('abl6');if(G.L>=10)achieve('abl10');
+        lvTxt=`<div class="kick" style="color:#8aff7a;text-align:center">Contrato do nível ${G.L} cumprido${rw}</div><p class="hint" style="text-align:center">${META.lvl>G.L?'Nível '+(G.L+1)+' liberado: mapa mais fundo, criaturas mais fortes e tesouro que vale mais.':''}</p>`}
+      else lvTxt=`<p class="hint" style="text-align:center">Contrato do nível ${G.L}: ${fmt(value)}/${fmt(G.quota)}. Faltou ${fmt(G.quota-value)}. Use as boias de envio para levar mais de uma bolsa.</p>`}
     S.best=Math.max(S.best,value);qProg('ext',1);qProg('val',value);achieve('first');if(how==='beacon')achieve('beacon');if(value>=1500)achieve('rich');if(relics.some(r=>r.id==='coracao'))achieve('heart');
     const p1=humansAlive()[0];if(p1&&G.tideY-p1.y<20/MPT*T)achieve('tide');if(G.divers.filter(d=>!d.dead).length>=4)achieve('coop');
     for(const c of caught)addCreature(c.id,c.shiny);
     if(caught.length)achieve('cap1');
   }else{S.fail++;
+    if(G.sent)lvTxt=`<p class="hint" style="text-align:center">As boias de envio garantiram ${fmt(G.sent)} pérolas.</p>`;
     const ins=1+(META.sub?1:0);const all=[...relics.map(r=>({k:'r',v:relVal(r),r})),...caught.map(c=>({k:'c',v:60*RAR[SPI[c.id].r].val,c}))].sort((a,b)=>b.v-a.v).slice(0,ins);kept=all;
     for(const k of kept){if(k.k==='r')pearls+=k.v;else addCreature(k.c.id,k.c.shiny)}
     xp=20+G.kills*1.5;
@@ -1375,8 +1446,8 @@ function endRun(ok,why,how){
    <p style="text-align:center">${esc(why)}</p>
    <div class="res"><div><b>${fmt(pearls)}</b><span>pérolas ganhas</span></div><div><b>${G.deep} m</b><span>profundidade</span></div><div><b>${G.kills}</b><span>criaturas derrotadas</span></div></div>
    ${ok?(caught.length?'<h3 style="text-align:center">Criaturas capturadas</h3><div class="caught" id="resCaught"></div>':'<p class="hint" style="text-align:center">Nenhuma criatura capturada desta vez.</p>'):
-     `<p class="hint" style="text-align:center">Você perdeu a bolsa (${fmt(value)} de valor e ${caught.length} criatura(s)). O cofre seguro guardou ${kept.length?kept.map(k=>k.k==='r'?esc(k.r.n):esc(SPI[k.c.id].n)).join(' e '):'nada'}.${META.sub?'':' O Clube do Abismo dá uma vaga extra no cofre.'}</p>`}
-   ${chal}
+     `<p class="hint" style="text-align:center">Você perdeu a bolsa (${fmt(bagV)} de valor e ${caught.length} criatura(s)). O cofre seguro guardou ${kept.length?kept.map(k=>k.k==='r'?esc(k.r.n):esc(SPI[k.c.id].n)).join(' e '):'nada'}.${META.sub?'':' O Clube do Abismo dá uma vaga extra no cofre.'}</p>`}
+   ${lvTxt}${bTxt}${chal}
    <p class="hint" style="text-align:center">+${Math.round(xp)} XP de conta e de passe${ups?' · Subiu para o nível '+META.lv+'!':''}</p>
    ${pearls>0?'<button class="btn gold" id="bAdDouble">Dobrar pérolas (anúncio simulado)</button>':''}
    <button class="btn" id="bAgain">Mergulhar de novo</button>
@@ -1384,6 +1455,7 @@ function endRun(ok,why,how){
   if(ok&&caught.length){const box=$('resCaught');for(const c of caught){const cv=document.createElement('canvas');cv.width=cv.height=128;thumb(cv,SPI[c.id],c.shiny,1);box.appendChild(cv)}}
   showOnly('resOv');ok?SFX.extract():SFX.down();
   const bd=$('bAdDouble');if(bd)bd.onclick=()=>fakeAd(()=>{META.perolas+=pearls;save();bd.remove();toast('+'+fmt(pearls)+' pérolas')});
+  if(G.mode==='normal'&&ok&&G.quota&&value>=G.quota){$('bAgain').firstChild&&($('bAgain').textContent='Mergulhar no nível '+META.lvlSel)}
   $('bAgain').onclick=()=>{ensureAudio();startRun(G.mode)};
   $('bResMenu').onclick=()=>openMenu();
   $('bShareRes').onclick=()=>share(ok?`Voltei do Abismo com ${fmt(value)} de valor e ${caught.length} criatura(s), a ${G.deep} m de profundidade. Consegue mais?`:`A maré me pegou a ${G.deep} m no Abismo. Vem mergulhar comigo!`);
@@ -1397,11 +1469,11 @@ async function share(txt){const url=location.href.split('#')[0];try{await naviga
 /* ---------- salvar mergulho ---------- */
 function saveRun(){if(!G||G.ended||G.tut)return;
   const strip=o=>{const r={};for(const k in o){if(k==='sp'||k==='_prev'||k==='home'&&false)continue;r[k]=o[k]}return r};
-  store.set('abismo_run',{seed:G.seed,mode:G.mode,t:G.t,bag:G.bag.map(r=>r.id),frag:G.frag,caught:G.caught,boons:G.boons,kills:G.kills,relN:G.relN,deep:G.deep,capsN:G.capsN,warned:G.warned,leftLift:G.leftLift,tideBorn:G.tideBorn,oysters:G.oysters,zoneSeen:G.zoneSeen,
+  store.set('abismo_run',{L:G.L,sent:G.sent,sentN:G.sentN,buoys:G.buoys,bounties:G.bounties,elites:G.elites,chestsN:G.chestsN,qDoneShown:G.qDoneShown,seed:G.seed,mode:G.mode,t:G.t,bag:G.bag.map(r=>r.id),frag:G.frag,caught:G.caught,boons:G.boons,kills:G.kills,relN:G.relN,deep:G.deep,capsN:G.capsN,warned:G.warned,leftLift:G.leftLift,tideBorn:G.tideBorn,oysters:G.oysters,zoneSeen:G.zoneSeen,
     divers:G.divers.map(d=>strip(d)),cre:G.cre.map(c=>Object.assign(strip(c),{spid:c.sp.id})),loot:G.loot.map(l=>Object.assign({},l,{item:l.item?l.item.id:null})),chests:G.chests,beacons:G.beacons,lift:G.lift,bossAlive:!!G.boss});
 }
 function applyResume(R){
-  Object.assign(G,{t:R.t,frag:R.frag,caught:R.caught,boons:R.boons,kills:R.kills,relN:R.relN,deep:R.deep,capsN:R.capsN,warned:R.warned,leftLift:R.leftLift,tideBorn:R.tideBorn,oysters:R.oysters,zoneSeen:R.zoneSeen,chests:R.chests,beacons:R.beacons,lift:R.lift});
+  Object.assign(G,{sent:R.sent||0,sentN:R.sentN||0,buoys:R.buoys||G.buoys,bounties:R.bounties||G.bounties,elites:R.elites||0,chestsN:R.chestsN||0,qDoneShown:R.qDoneShown,t:R.t,frag:R.frag,caught:R.caught,boons:R.boons,kills:R.kills,relN:R.relN,deep:R.deep,capsN:R.capsN,warned:R.warned,leftLift:R.leftLift,tideBorn:R.tideBorn,oysters:R.oysters,zoneSeen:R.zoneSeen,chests:R.chests,beacons:R.beacons,lift:R.lift});
   G.bag=R.bag.map(id=>RELICS.find(r=>r.id===id)).filter(Boolean);
   G.divers=R.divers.map(d=>Object.assign(newDiver(d.pi,d.ctrl,d.human),d));
   G.divers=G.divers.filter(d=>d.ctrl==='p1'||d.ctrl==='bot');
@@ -1411,8 +1483,10 @@ function applyResume(R){
 }
 function togglePause(){if(state==='play'){state='pause';saveRun();$('pauseInfo').innerHTML=pauseHtml();$('bSnd').textContent='Som: '+(META.set.sfx?'ligado':'desligado')+' · Música: '+(META.set.music?'ligada':'desligada');showOnly('pauseOv')}else if(state==='pause'){resume()}}
 function resume(){showOnly(null);state='play';$('touch').hidden=!isTouch();$('hudbtns').hidden=false;last=performance.now()}
-function pauseHtml(){const b=Object.keys(G.boons);const val=Math.round(G.bag.reduce((a,r)=>a+relVal(r),0)+G.frag);
-  return `<p style="text-align:center">Bolsa: ${G.bag.length} relíquia(s), ${fmt(val)} de valor · ${G.caught.length} criatura(s) · ${G.capsN} cápsula(s)</p>`+
+function pauseHtml(){const b=Object.keys(G.boons);const val=bagVal();
+  return (G.quota?`<p style="text-align:center"><b>Nível ${G.L} · Contrato ${fmt(Math.min(runTotal(),G.quota))}/${fmt(G.quota)}</b>${G.sent?'<br><small>Já enviado pelas boias: '+fmt(G.sent)+'</small>':''}</p>`:'')+
+  (G.bounties.length?'<p class="hint" style="text-align:center">'+G.bounties.map(x=>(x.done?'✓ ':'○ ')+esc(x.n)+(x.done?'':' ('+fmt(x.p)+'/'+fmt(x.g)+')')).join('<br>')+'<br>Cada missão: +'+bountyRew(G.L)+' pérolas ao voltar</p>':'')+
+  `<p style="text-align:center">Bolsa: ${G.bag.length} relíquia(s), ${fmt(val)} de valor · ${G.caught.length} criatura(s) · ${G.capsN} cápsula(s)</p>`+
   (b.length?'<p class="hint" style="text-align:center">Dons: '+b.map(k=>BOONS.find(x=>x.k===k).n+(G.boons[k]>1?' x'+G.boons[k]:'')).join(' · ')+'</p>':'')+
   `<p class="hint" style="text-align:center">${isTouch()?'Arraste para nadar · botões à direita':'WASD nada · Espaço impulso · E captura · Q emote · Esc pausa'}<br>Co-op local: 2º jogador entra com Enter (setas, Shift direito, Enter) ou apertando A num controle extra.</p>`}
 $('bPause').onclick=()=>togglePause();
@@ -1426,7 +1500,7 @@ function applyAudio(){if(AU.sfx)AU.sfx.gain.value=META.set.sfx?1:0;if(AU.mus)AU.
 function openMenu(){state='menu';G=null;showOnly('menu');renderMenu()}
 function renderMenu(){
   ensureQuests();
-  $('accBar').innerHTML=`<b>Nível ${META.lv}</b><span class="bar"><i style="width:${Math.min(100,100*META.xp/accNeed(META.lv))}%"></i></span><small>${fmt(META.xp)}/${fmt(accNeed(META.lv))} XP</small>`;
+  $('accBar').innerHTML=`<b>Conta nv. ${META.lv}</b><span class="bar"><i style="width:${Math.min(100,100*META.xp/accNeed(META.lv))}%"></i></span><small>${fmt(META.xp)}/${fmt(accNeed(META.lv))} XP</small>`;
   $('wallet').innerHTML=W$();
   const pid=META.partner,pc=META.col[pid];
   $('bPartner').innerHTML=pid&&pc?`<canvas id="palCv" width="128" height="128"></canvas><span><b>Parceiro: ${esc(SPI[pid].n)} · nível ${pc.lv}</b><small>${EL[SPI[pid].el].n}: ${EL[SPI[pid].el].fx}. Toque para trocar.</small></span>`:
@@ -1435,8 +1509,13 @@ function renderMenu(){
   for(const [n,v] of t){const b=document.createElement('button');b.textContent=n;b.className=META.team===v?'on':'';b.onclick=()=>{META.team=v;save();SFX.ui();renderMenu()};$('teamSeg').appendChild(b)}
   const md=[['normal','Mergulho livre'],['daily','Desafio diário'],['rank','Ranking']];$('modeSeg').innerHTML='';
   for(const [k,n] of md){const b=document.createElement('button');b.textContent=n;b.className=META.mode===k?'on':'';b.onclick=()=>{if(k==='rank'){openRank();return}META.mode=k;save();SFX.ui();renderMenu()};$('modeSeg').appendChild(b)}
+  $('lvBox').hidden=META.mode!=='normal'||!META.tut2;META.lvlSel=clamp(META.lvlSel||1,1,META.lvl||1);
+  {const ls=$('lvSeg');ls.innerHTML='';const mk=(txt,fn,dis,cls)=>{const b=document.createElement('button');b.textContent=txt;b.disabled=!!dis;if(cls)b.className=cls;b.onclick=fn;ls.appendChild(b)};
+   mk('‹',()=>{META.lvlSel--;save();SFX.ui();renderMenu()},META.lvlSel<=1);
+   mk('Nível '+META.lvlSel+(META.lvlClr[META.lvlSel]?' ✓':''),()=>{},0,'on');
+   mk('›',()=>{META.lvlSel++;save();SFX.ui();renderMenu()},META.lvlSel>=META.lvl)}
   const dm=MODS[hashStr('abismo'+dayKey())%MODS.length];
-  $('diveSub').textContent=META.mode==='daily'?`Hoje: ${dm.n}. ${dm.d}. Mesmo mapa para todo mundo.${META.chal[dayKey()]?' Seu recorde: '+fmt(META.chal[dayKey()]):''}`:`${META.team?'Você e '+META.team+' companheiro'+(META.team>1?'s':'')+' de IA':'Sozinho'} · bolsa de ${6+2*(META.up.bag||0)+2*META.team} espaços · ${4+(META.up.cap||0)+(META.capBoost>0?2:0)} cápsulas`;
+  $('diveSub').textContent=META.mode==='daily'?`Hoje: ${dm.n}. ${dm.d}. Mesmo mapa para todo mundo.${META.chal[dayKey()]?' Seu recorde: '+fmt(META.chal[dayKey()]):''}`:(()=>{const lv=LVL(META.lvlSel);return `Contrato: ${fmt(lv.quota)} em tesouro · ${Math.round(lv.dur/60)} min até a maré · ${lv.rows*MPT} m de fundo${lv.L>1?' · criaturas +'+Math.round((lv.hp-1)*100)+'% de vida':''} · ${META.team?'você + '+META.team+' IA':'sozinho'} · bolsa ${6+2*(META.up.bag||0)+2*META.team}`})();
   $('bResume').hidden=!store.get('abismo_run',null);
   if(!META.tut2){$('bDive').firstChild.textContent='Começar';$('diveSub').textContent='Primeiro, um mergulho de treinamento rápido (uns 2 minutos)'}else $('bDive').firstChild.textContent='Mergulhar';
   $('bTut').hidden=!META.tut2;
